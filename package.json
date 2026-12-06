@@ -1,34 +1,46 @@
 {
-  "name": "bot-wa",
+  "name": "me-bot",
   "version": "1.0.0",
-  "description": "",
+  "description": "ME-BOT — WhatsApp assistant with chat, voice, stickers and group moderation",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node --test --test-isolation=none",
-    "restore": "node scripts/restore-database.js"
+    "test": "node --test",
+    "doctor": "node scripts/doctor.js",
+    "check": "node scripts/check.js",
+    "lint": "eslint src scripts test index.js ecosystem.config.cjs eslint.config.cjs",
+    "lint:fix": "npm run lint -- --fix",
+    "format:check": "prettier --check src scripts test index.js ecosystem.config.cjs eslint.config.cjs",
+    "format": "prettier --write src scripts test index.js ecosystem.config.cjs eslint.config.cjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
-    "@napi-rs/canvas": "^1.0.2",
-    "@whiskeysockets/baileys": "^7.0.0-rc13",
-    "axios": "^1.20.0",
-    "chalk": "^5.6.2",
+    "@hapi/boom": "^10.0.1",
+    "@napi-rs/canvas": "^1.1.0",
+    "@whiskeysockets/baileys": "^7.0.0-rc14",
+    "axios": "^1.21.1",
     "dotenv": "^17.4.2",
-    "fluent-ffmpeg": "^2.1.3",
-    "fs-extra": "^11.3.5",
+    "ffmpeg-static": "^5.3.0",
     "moment": "^2.31.0",
-    "node-cache": "^5.1.2",
-    "pino": "^10.3.1",
+    "msedge-tts": "^2.1.1",
+    "pino": "^10.4.0",
     "qrcode-terminal": "^0.12.0",
     "sharp": "^0.35.5",
-    "undici": "^8.12.3"
+    "undici": "^7.30.2"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=22.13.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.14.0",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1"
+  },
+  "overrides": {
+    "minimatch": "^11.0.1"
   }
 }

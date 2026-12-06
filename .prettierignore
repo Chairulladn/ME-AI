@@ -1,0 +1,10 @@
+node_modules/
+.venv*/
+.vs/
+session/
+temp/
+coverage/
+database.json
+package-lock.json
+.env
+.env.*
