@@ -81,20 +81,44 @@ function pickReasoningEffort(question, voiceReply) {
   return "low";
 }
 
-async function callTextModel({
-  question,
-  history,
-  isOwner,
-  userName,
-  voiceReply,
-  secretaryMode,
-  busyReason,
-  shouldRemindOffline,
-}) {
-  if (!process.env.GROQ_API_KEY) {
-    throw new Error("GROQ_API_KEY belum diset di .env");
-  }
-  const model = process.env.TEXT_MODEL || "openai/gpt-oss-120b";
+const DEFAULT_TEXT_MODEL = "openai/gpt-oss-120b";
+const DEFAULT_FALLBACK_MODELS = [
+  "openai/gpt-oss-20b",
+  "llama-3.3-70b-versatile",
+];
+
+function getTextModels() {
+  const primary = (process.env.TEXT_MODEL || DEFAULT_TEXT_MODEL).trim();
+  const rawFallbacks = process.env.TEXT_FALLBACK_MODELS;
+  const fallbacks =
+    rawFallbacks === undefined
+      ? DEFAULT_FALLBACK_MODELS
+      : rawFallbacks
+          .split(",")
+          .map((m) => m.trim())
+          .filter(Boolean);
+  return [...new Set([primary, ...fallbacks])];
+}
+
+function shouldFallbackTextError(err) {
+  const status = err?.response?.status;
+  if (status === 401 || status === 403) return false;
+  return true;
+}
+
+async function callSingleTextModel(
+  model,
+  {
+    question,
+    history,
+    isOwner,
+    userName,
+    voiceReply,
+    secretaryMode,
+    busyReason,
+    shouldRemindOffline,
+  },
+) {
   return axios.post(
     "https://api.groq.com/openai/v1/chat/completions",
     {
@@ -129,6 +153,35 @@ async function callTextModel({
       },
     },
   );
+}
+
+async function callTextModel(params) {
+  if (!process.env.GROQ_API_KEY) {
+    throw new Error("GROQ_API_KEY belum diset di .env");
+  }
+  const models = getTextModels();
+  let lastError;
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    try {
+      const response = await callSingleTextModel(model, params);
+      if (response?.data && !response.data.model) {
+        response.data.model = model;
+      }
+      return response;
+    } catch (err) {
+      lastError = err;
+      const hasNext = i < models.length - 1;
+      if (!hasNext || !shouldFallbackTextError(err)) {
+        throw err;
+      }
+      const detail = err.response?.data?.error?.message || err.message;
+      console.warn(
+        `[ai] model ${model} gagal (${detail}), mencoba fallback ${models[i + 1]}`,
+      );
+    }
+  }
+  throw lastError;
 }
 
 function extractText(aiMessageContent) {
@@ -262,8 +315,13 @@ async function handleAi(
 
   const usage = response.data?.usage;
   if (usage) {
+    const usedModel =
+      response.data?.model ||
+      (isImage
+        ? process.env.VISION_MODEL || "openai/gpt-4.1-mini"
+        : process.env.TEXT_MODEL || DEFAULT_TEXT_MODEL);
     console.log(
-      `[ai] model=${isImage ? "gpt-4.1-mini" : "gpt-oss-120b"} in=${usage.prompt_tokens ?? 0} out=${usage.completion_tokens ?? 0} total=${usage.total_tokens ?? 0}`,
+      `[ai] model=${usedModel} in=${usage.prompt_tokens ?? 0} out=${usage.completion_tokens ?? 0} total=${usage.total_tokens ?? 0}`,
     );
   }
 

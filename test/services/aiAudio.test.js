@@ -272,3 +272,107 @@ test("TTS failure signals text fallback and still closes the voice connection", 
   assert.equal(closed, true);
   assert.match(sent[0].text, /belum berhasil/);
 });
+
+test("text AI falls back on rate-limit/transient error but stops on auth error or empty fallback list", async () => {
+  const axios = require("axios");
+  const originalPost = axios.post;
+  const oldKey = process.env.GROQ_API_KEY;
+  const oldModel = process.env.TEXT_MODEL;
+  const oldFallbacks = process.env.TEXT_FALLBACK_MODELS;
+  process.env.GROQ_API_KEY = "test";
+  delete process.env.TEXT_MODEL;
+  delete process.env.TEXT_FALLBACK_MODELS;
+
+  const sent = [];
+  const sock = {
+    sendPresenceUpdate: async () => {},
+    sendMessage: async (_, value) => sent.push(value),
+  };
+
+  try {
+    // 1. Primary 429 -> fallback succeeds
+    const modelsTried = [];
+    axios.post = async (_, body) => {
+      modelsTried.push(body.model);
+      if (modelsTried.length === 1) {
+        const err = new Error("rate limit");
+        err.response = { status: 429 };
+        throw err;
+      }
+      return {
+        data: {
+          choices: [{ message: { content: "Jawaban dari fallback." } }],
+        },
+      };
+    };
+
+    const db1 = { users: { chat1: { history: [] } } };
+    const reply = await handleAi(
+      sock,
+      "chat1",
+      ".ai jelaskan fotosintesis",
+      false,
+      {},
+      false,
+      db1,
+      () => {},
+    );
+    assert.equal(reply, "Jawaban dari fallback.");
+    assert.deepEqual(modelsTried, [
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
+    ]);
+    assert.equal(db1.users.chat1.history.length, 2);
+
+    // 2. Auth error (401) -> no fallback
+    let authCalls = 0;
+    axios.post = async () => {
+      authCalls++;
+      const err = new Error("unauthorized");
+      err.response = { status: 401 };
+      throw err;
+    };
+    const db2 = { users: { chat2: { history: [] } } };
+    await handleAi(
+      sock,
+      "chat2",
+      ".ai tes auth",
+      false,
+      {},
+      false,
+      db2,
+      () => {},
+    );
+    assert.equal(authCalls, 1);
+
+    // 3. TEXT_FALLBACK_MODELS="" disables fallback
+    process.env.TEXT_FALLBACK_MODELS = "";
+    let disabledCalls = 0;
+    axios.post = async () => {
+      disabledCalls++;
+      const err = new Error("server error");
+      err.response = { status: 503 };
+      throw err;
+    };
+    const db3 = { users: { chat3: { history: [] } } };
+    await handleAi(
+      sock,
+      "chat3",
+      ".ai tes disable",
+      false,
+      {},
+      false,
+      db3,
+      () => {},
+    );
+    assert.equal(disabledCalls, 1);
+  } finally {
+    axios.post = originalPost;
+    if (oldKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = oldKey;
+    if (oldModel === undefined) delete process.env.TEXT_MODEL;
+    else process.env.TEXT_MODEL = oldModel;
+    if (oldFallbacks === undefined) delete process.env.TEXT_FALLBACK_MODELS;
+    else process.env.TEXT_FALLBACK_MODELS = oldFallbacks;
+  }
+});
